@@ -14,13 +14,6 @@ import {
   HelpCircle
 } from 'lucide-react';
 
-const InstagramIcon = ({ size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
-  </svg>
-);
 
 const GithubIcon = ({ size = 20 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -200,22 +193,7 @@ const ControlPanel = ({
         justifyContent: 'center',
       }}>
         <a
-          href="https://www.instagram.com/code.akshat.in/"
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            color: 'rgba(255, 255, 255, 0.6)',
-            transition: 'color 0.2s, transform 0.2s',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#E1306C'; e.currentTarget.style.transform = 'scale(1.2)'; }}
-          onMouseLeave={e => { e.currentTarget.style.color = 'rgba(255,255,255,0.6)'; e.currentTarget.style.transform = 'scale(1)'; }}
-        >
-          <InstagramIcon size={20} />
-        </a>
-        <a
-          href="https://github.com/Axshatt"
+          href="https://github.com/VarunGovernor"
           target="_blank"
           rel="noopener noreferrer"
           style={{
@@ -235,7 +213,7 @@ const ControlPanel = ({
           fontWeight: 500,
           letterSpacing: '0.05em',
         }}>
-          @code.akshat.in
+          @VarunGovernor
         </span>
       </div>
     </div>

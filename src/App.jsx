@@ -3,6 +3,8 @@ import CameraView from './components/CameraView';
 import DrawingCanvas from './components/DrawingCanvas';
 import HelpPanel from './components/HelpPanel';
 import ControlPanel from './components/ControlPanel';
+import NeonMessage from './components/NeonMessage';
+import ModeSwitcher from './components/ModeSwitcher';
 import { GestureInterpreter, CONTROL_GESTURES } from './modules/gestureInterpreter';
 import { GESTURES } from './modules/gestureController';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -19,6 +21,7 @@ function App() {
   const [gesture, setGesture] = useState(GESTURES.IDLE);
   const [landmark, setLandmark] = useState(null);
   const [fingertips, setFingertips] = useState([]);
+  const [primaryPinchDelta, setPrimaryPinchDelta] = useState(0);
 
   // Secondary hand (control)
   const [controlGesture, setControlGesture] = useState(CONTROL_GESTURES.IDLE);
@@ -30,6 +33,9 @@ function App() {
   const [cameraVisible, setCameraVisible] = useState(true);
   const [gesturesEnabled, setGesturesEnabled] = useState(true);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+
+  // 'drawing' | 'gestures'
+  const [appMode, setAppMode] = useState('drawing');
 
   const canvasRef = useRef(null);
   const interpreter = useMemo(() => new GestureInterpreter(), []);
@@ -47,18 +53,32 @@ function App() {
 
     const { primary, secondary } = interpreter.interpret(results);
 
-    // Primary hand
+    if (appMode === 'gestures') {
+      // In gesture mode: pass the raw gesture for NeonMessage detection,
+      // but suppress all drawing by sending IDLE + no landmark to the canvas.
+      setGesture(primary.gesture);   // used by NeonMessage, not the canvas
+      setLandmark(null);             // no drawing
+      setFingertips(primary.fingertips);
+      setControlGesture(CONTROL_GESTURES.IDLE);
+      setControlLandmark(null);
+      setControlFingertips([]);
+      setControlPinchDelta(0);
+      setControlAngleDelta(0);
+      return;
+    }
+
+    // Drawing mode — normal behaviour
     setGesture(primary.gesture);
     setLandmark(primary.landmark);
     setFingertips(primary.fingertips);
+    setPrimaryPinchDelta(primary.pinchDelta);
 
-    // Secondary hand
     setControlGesture(secondary.gesture);
     setControlLandmark(secondary.landmark);
     setControlFingertips(secondary.fingertips);
     setControlPinchDelta(secondary.pinchDelta);
     setControlAngleDelta(secondary.angleDelta);
-  }, [interpreter, gesturesEnabled]);
+  }, [interpreter, gesturesEnabled, appMode]);
 
   const handleSave = () => {
     const dataUrl = canvasRef.current?.save();
@@ -88,6 +108,7 @@ function App() {
         settings={settings}
         gesture={gesture}
         landmark={landmark}
+        primaryPinchDelta={primaryPinchDelta}
         controlGesture={controlGesture}
         controlLandmark={controlLandmark}
         controlPinchDelta={controlPinchDelta}
@@ -110,9 +131,22 @@ function App() {
 
       <HelpPanel isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
 
-      {/* Floating Gesture Status */}
+      {/* Neon expression overlay — only fires in gesture mode */}
+      {appMode === 'gestures' && <NeonMessage gesture={gesture} />}
+
+      {/* Top hint banner in gesture mode */}
+      {appMode === 'gestures' && (
+        <div className="gesture-mode-hint">
+          🤟 GESTURE MODE — Try finger heart, thumbs up, or L
+        </div>
+      )}
+
+      {/* Bottom mode switcher */}
+      <ModeSwitcher mode={appMode} onChange={setAppMode} />
+
+      {/* Floating Gesture Status — pushed up when switcher is visible */}
       <AnimatePresence>
-        {activeMode !== 'IDLE' && activeMode !== CONTROL_GESTURES.IDLE && (
+        {activeMode !== 'IDLE' && activeMode !== CONTROL_GESTURES.IDLE && appMode === 'drawing' && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -218,9 +252,22 @@ function App() {
         );
       })}
 
-      {!landmark && !controlLandmark && (
+      {/* "Raise your hand" hint — only in drawing mode and only when no hand detected */}
+      {appMode === 'drawing' && !landmark && !controlLandmark && (
         <div className="overlay-message">
           👋 Raise your hand to start drawing
+        </div>
+      )}
+
+      {/* Live gesture feedback in gesture mode — shows what's currently detected */}
+      {appMode === 'gestures' && (
+        <div className="gesture-live-label">
+          {gesture === 'THUMBS_UP'   && '👍 Thumbs Up'}
+          {gesture === 'L_SHAPE'     && '🤙 L Shape'}
+          {gesture === 'FINGER_HEART'&& '🫶 Finger Heart'}
+          {gesture === 'IDLE'        && '✋ Show a gesture...'}
+          {gesture === 'DRAW'        && '🖐 Open Palm detected'}
+          {!['THUMBS_UP','L_SHAPE','FINGER_HEART','IDLE','DRAW'].includes(gesture) && `${gesture}`}
         </div>
       )}
     </div>

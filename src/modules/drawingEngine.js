@@ -15,10 +15,23 @@ export class DrawingEngine {
    * @param {Object|null} currentPath - The in-progress drawing path
    * @param {number|null} selectedStrokeId - ID of stroke selected by control hand
    * @param {string} controlGesture - Current control gesture for visual guides
+   * @param {number} zoom - Canvas zoom level (default 1.0)
    */
-  draw(strokes, currentPath = null, selectedStrokeId = null, controlGesture = 'CTRL_IDLE') {
+  draw(strokes, currentPath = null, selectedStrokeId = null, controlGesture = 'CTRL_IDLE', zoom = 1.0) {
     this.clearCanvas();
     const ctx = this.ctx;
+
+    // Apply zoom transform centered on canvas midpoint.
+    // All strokes are stored in unzoomed canvas coordinates; this transform
+    // scales them visually without touching the stored data.
+    ctx.save();
+    if (zoom !== 1.0) {
+      const cx = this.canvas.width / 2;
+      const cy = this.canvas.height / 2;
+      ctx.translate(cx, cy);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-cx, -cy);
+    }
 
     const allStrokes = [...strokes];
     if (currentPath) allStrokes.push(currentPath);
@@ -48,9 +61,21 @@ export class DrawingEngine {
         return;
       }
 
+      // Render using quadratic bezier curves through midpoints.
+      // This produces smooth, flowing curves even from simplified point sets,
+      // compared to raw lineTo which produces visibly jagged segments.
       ctx.moveTo(points[0].x, points[0].y);
-      for (let i = 1; i < points.length; i++) {
-        ctx.lineTo(points[i].x, points[i].y);
+      if (points.length === 2) {
+        ctx.lineTo(points[1].x, points[1].y);
+      } else {
+        for (let i = 0; i < points.length - 1; i++) {
+          const midX = (points[i].x + points[i + 1].x) / 2;
+          const midY = (points[i].y + points[i + 1].y) / 2;
+          // Control point is the current point; curve lands on the midpoint
+          ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY);
+        }
+        // Connect to the last point exactly
+        ctx.lineTo(points[points.length - 1].x, points[points.length - 1].y);
       }
 
       ctx.strokeStyle = stroke.color;
@@ -78,6 +103,9 @@ export class DrawingEngine {
 
       ctx.restore();
     });
+
+    // Restore the zoom transform
+    ctx.restore();
   }
 
   /**

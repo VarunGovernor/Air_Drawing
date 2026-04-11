@@ -43,8 +43,9 @@ export class GestureInterpreter {
     const output = {
       primary: {
         gesture: GESTURES.IDLE,
-        landmark: null,      // Index fingertip (landmark 8)
+        landmark: null,      // Index fingertip (landmark 8) or palm center for ERASE
         fingertips: [],
+        pinchDelta: 0,       // Change in thumb-index distance (for ZOOM)
       },
       secondary: {
         gesture: CONTROL_GESTURES.IDLE,
@@ -95,8 +96,18 @@ export class GestureInterpreter {
 
     // --- Process Primary Hand ---
     if (primaryLandmarks) {
-      output.primary.gesture = this.primaryController.update(primaryLandmarks);
-      output.primary.landmark = primaryLandmarks[8]; // Index fingertip
+      const primaryGesture = this.primaryController.update(primaryLandmarks);
+      output.primary.gesture = primaryGesture;
+
+      // Expose zoom pinch delta so DrawingCanvas can adjust its zoom level
+      output.primary.pinchDelta = this.primaryController.pinchDelta;
+
+      // For 5-finger pinch erase, the erase circle should sit at the palm center
+      // (landmark 9 = middle-finger MCP base) rather than the index tip.
+      output.primary.landmark = primaryGesture === 'ERASE'
+        ? primaryLandmarks[9]   // palm center
+        : primaryLandmarks[8];  // index fingertip for draw / zoom / etc.
+
       output.primary.fingertips = [4, 8, 12, 16, 20].map(i => primaryLandmarks[i]);
     }
 

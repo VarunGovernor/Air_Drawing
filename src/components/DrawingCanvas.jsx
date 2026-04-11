@@ -3,9 +3,10 @@ import { DrawingEngine } from '../modules/drawingEngine';
 import { StrokeManager } from '../modules/strokeManager';
 import { InteractionEngine } from '../modules/interactionEngine';
 import { TransformEngine } from '../modules/transformEngine';
+import { simplifyPath, chaikinSmooth } from '../modules/pathProcessor';
 
-const DrawingCanvas = forwardRef(({ 
-  settings, gesture, landmark,
+const DrawingCanvas = forwardRef(({
+  settings, gesture, landmark, primaryPinchDelta,
   controlGesture, controlLandmark, controlPinchDelta, controlAngleDelta
 }, ref) => {
   const canvasRef = useRef(null);
@@ -18,6 +19,9 @@ const DrawingCanvas = forwardRef(({
   const currentPathRef = useRef(null);
   const lastPointRef = useRef(null);
 
+  // Canvas zoom level — modified by the ZOOM gesture
+  const zoomRef = useRef(1.0);
+
   // Track control gesture for rendering
   const controlGestureRef = useRef('CTRL_IDLE');
 
@@ -26,6 +30,7 @@ const DrawingCanvas = forwardRef(({
     undo: () => managerRef.current?.undo(),
     redo: () => managerRef.current?.redo(),
     save: () => engineRef.current?.saveAsImage(),
+    resetZoom: () => { zoomRef.current = 1.0; },
   }));
 
   useEffect(() => {
@@ -48,7 +53,8 @@ const DrawingCanvas = forwardRef(({
           managerRef.current.getAllStrokes(),
           currentPathRef.current,
           selectedId,
-          controlGestureRef.current
+          controlGestureRef.current,
+          zoomRef.current
         );
       }
       animationFrameId = requestAnimationFrame(renderLoop);
@@ -69,23 +75,65 @@ const DrawingCanvas = forwardRef(({
 
   const saveCurrentPath = () => {
     if (currentPathRef.current) {
+      const raw = currentPathRef.current.points;
+      if (raw.length === 0) { currentPathRef.current = null; lastPointRef.current = null; return; }
+
+      // ── Dynamic stroke adjustment pipeline ────────────────────────────
+      // 1. RDP simplification — strips out noise/tremor points that deviate
+      //    less than 5px from the simplified path. Reduces a noisy cloud of
+      //    hundreds of raw points to a lean skeleton that keeps every
+      //    intentional curve and corner.
+      const simplified = raw.length > 2 ? simplifyPath(raw, 5.0) : raw;
+
+      // 2. Chaikin corner-cutting (2 passes) — takes that skeleton and rounds
+      //    every corner into a smooth bezier-like curve. Two passes is enough
+      //    to make handwriting look clean without losing the letter shapes.
+      //    Short strokes (dots / tiny marks) skip this — nothing to smooth.
+      const polished = simplified.length > 3 ? chaikinSmooth(simplified, 2) : simplified;
+      // ──────────────────────────────────────────────────────────────────
+
       managerRef.current.addStroke(
-        currentPathRef.current.points,
+        polished,
         currentPathRef.current.color,
         currentPathRef.current.lineWidth,
         currentPathRef.current.glowIntensity
       );
       currentPathRef.current = null;
-      lastPointRef.current = null;
+      lastPointRef.current   = null;
     }
   };
 
   // === PRIMARY HAND: Drawing gestures ===
   useEffect(() => {
-    if (!landmark || !managerRef.current || !interactionRef.current) return;
+    if (!managerRef.current || !interactionRef.current) return;
 
-    const x = (1 - landmark.x) * canvasRef.current.width;
-    const y = landmark.y * canvasRef.current.height;
+    // ZOOM: handled without a landmark — adjust zoom from pinch delta
+    if (gesture === 'ZOOM') {
+      saveCurrentPath();
+      if (primaryPinchDelta !== 0) {
+        // Spreading fingers (positive delta) = zoom in; pinching = zoom out
+        const sensitivity = 5;
+        zoomRef.current = Math.max(0.25, Math.min(5.0,
+          zoomRef.current * (1 + primaryPinchDelta * sensitivity)
+        ));
+      }
+      return;
+    }
+
+    if (!landmark) return;
+
+    // Raw screen-pixel position of the landmark
+    const screenX = (1 - landmark.x) * canvasRef.current.width;
+    const screenY = landmark.y * canvasRef.current.height;
+
+    // Inverse-transform from screen space to canvas (stored-point) space.
+    // The drawing engine applies: translate-to-center → scale → translate-back,
+    // so we invert that here so stored points sit in the unzoomed coordinate frame.
+    const W = canvasRef.current.width;
+    const H = canvasRef.current.height;
+    const zoom = zoomRef.current;
+    const x = (screenX - W / 2) / zoom + W / 2;
+    const y = (screenY - H / 2) / zoom + H / 2;
 
     switch (gesture) {
       case 'DRAW':
@@ -98,7 +146,15 @@ const DrawingCanvas = forwardRef(({
           };
           lastPointRef.current = { x, y };
         } else {
-          const smoothFactor = 0.15;
+          // Minimum distance gate: skip frames where the finger barely moved.
+          // 8px threshold eliminates hand-tremor noise without feeling laggy.
+          const minMovePx = 8;
+          const moveDx = x - lastPointRef.current.x;
+          const moveDy = y - lastPointRef.current.y;
+          if (moveDx * moveDx + moveDy * moveDy < minMovePx * minMovePx) break;
+
+          // Heavy exponential smoothing: 65% old position, 35% new.
+          const smoothFactor = 0.65;
           const smoothedX = lastPointRef.current.x * smoothFactor + x * (1 - smoothFactor);
           const smoothedY = lastPointRef.current.y * smoothFactor + y * (1 - smoothFactor);
           currentPathRef.current.points.push({ x: smoothedX, y: smoothedY });
@@ -120,7 +176,7 @@ const DrawingCanvas = forwardRef(({
         saveCurrentPath();
         break;
     }
-  }, [gesture, landmark, settings]);
+  }, [gesture, landmark, primaryPinchDelta, settings]);
 
   // === SECONDARY HAND: Control gestures (move/scale/rotate) ===
   useEffect(() => {
